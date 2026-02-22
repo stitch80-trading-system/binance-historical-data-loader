@@ -1,0 +1,78 @@
+{
+  "namespace": "com.stitch80.historicalloader.avro",
+  "type": "record",
+  "name": "HistoricalKlineEvent",
+  "doc": "Historical kline/candlestick data loaded from Binance REST API",
+  "fields": [
+    {
+      "name": "symbol",
+      "type": "string",
+      "doc": "Trading pair, e.g. BTCUSDT"
+    },
+    {
+      "name": "interval",
+      "type": "string",
+      "doc": "Kline interval, e.g. 1m, 5m, 1h"
+    },
+    {
+      "name": "openTime",
+      "type": "long",
+      "doc": "Kline open time (ms since epoch)"
+    },
+    {
+      "name": "closeTime",
+      "type": "long",
+      "doc": "Kline close time (ms since epoch)"
+    },
+    {
+      "name": "open",
+      "type": "string",
+      "doc": "Open price (string for decimal precision)"
+    },
+    {
+      "name": "high",
+      "type": "string",
+      "doc": "High price"
+    },
+    {
+      "name": "low",
+      "type": "string",
+      "doc": "Low price"
+    },
+    {
+      "name": "close",
+      "type": "string",
+      "doc": "Close price"
+    },
+    {
+      "name": "baseVolume",
+      "type": "string",
+      "doc": "Base asset volume"
+    },
+    {
+      "name": "quoteVolume",
+      "type": "string",
+      "doc": "Quote asset volume"
+    },
+    {
+      "name": "numberOfTrades",
+      "type": "long",
+      "doc": "Number of trades in this kline"
+    },
+    {
+      "name": "takerBuyBaseVolume",
+      "type": "string",
+      "doc": "Taker buy base asset volume"
+    },
+    {
+      "name": "takerBuyQuoteVolume",
+      "type": "string",
+      "doc": "Taker buy quote asset volume"
+    },
+    {
+      "name": "ingestionTime",
+      "type": "long",
+      "doc": "When our loader ingested this record (ms since epoch)"
+    }
+  ]
+}
