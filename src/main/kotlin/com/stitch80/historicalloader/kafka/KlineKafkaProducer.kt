@@ -9,6 +9,7 @@ import mu.KotlinLogging
 import org.apache.avro.generic.GenericRecord
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.common.header.Headers
 import org.springframework.stereotype.Component
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -49,18 +50,25 @@ class KlineKafkaProducer(
      *
      * Suspends until the broker acknowledges the write (or an error occurs).
      * This guarantees chronological ordering when called sequentially.
+     *
+     * @param headers optional Kafka headers to attach (e.g. warmup reset marker for backtest state reset)
      */
     suspend fun send(
         topic: String,
         kline: KlineData,
         symbol: String,
         interval: String,
+        headers: Headers? = null,
     ) {
         val ingestionTime = System.currentTimeMillis()
         val avroRecord = klineAvroMapper.toGenericRecord(kline, symbol, interval, ingestionTime)
 
         // Use openTime as the key — deterministic partitioning per candle
-        val producerRecord = ProducerRecord(topic, kline.openTime.toString(), avroRecord)
+        val producerRecord = if (headers != null) {
+            ProducerRecord(topic, null, null, kline.openTime.toString(), avroRecord, headers)
+        } else {
+            ProducerRecord(topic, kline.openTime.toString(), avroRecord)
+        }
 
         suspendCancellableCoroutine { continuation ->
             kafkaProducer.send(producerRecord) { metadata, exception ->

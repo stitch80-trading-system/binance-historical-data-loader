@@ -15,6 +15,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.onEach
 import mu.KotlinLogging
+import org.apache.kafka.common.header.internals.RecordHeaders
 import org.springframework.stereotype.Service
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
@@ -117,6 +118,7 @@ class JobService(
 
             // Step 2: Fetch klines from Binance and produce to Kafka
             var recordCount = 0L
+            var firstRecord = true
 
             binanceClient.fetchKlines(
                 symbol = request.symbol,
@@ -125,7 +127,18 @@ class JobService(
                 endTime = job.endTime,
                 limit = request.limit,
             ).onEach { kline ->
-                kafkaProducer.send(topicName, kline, request.symbol, request.interval)
+                // Tag ALL records with X-Warmup header so the backtest processor
+                // can identify historical data. The first record additionally gets
+                // X-Warmup-Reset to trigger state reset for this symbol:interval.
+                val headers = RecordHeaders().apply {
+                    add(WARMUP_HEADER, "true".toByteArray())
+                    if (firstRecord) {
+                        firstRecord = false
+                        add(RESET_STATE_HEADER, "true".toByteArray())
+                    }
+                }
+
+                kafkaProducer.send(topicName, kline, request.symbol, request.interval, headers)
                 recordCount++
 
                 // Update progress periodically
@@ -188,6 +201,12 @@ class JobService(
 
     companion object {
         private val logger = KotlinLogging.logger {}
+
+        /** Kafka header present on ALL historical load candles — lets the processor identify warmup data. */
+        private const val WARMUP_HEADER = "X-Warmup"
+
+        /** Kafka header on the FIRST candle per job — triggers state reset in the backtest processor. */
+        private const val RESET_STATE_HEADER = "X-Warmup-Reset"
 
         /**
          * Timestamps below this threshold are likely seconds instead of milliseconds.
