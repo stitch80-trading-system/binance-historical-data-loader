@@ -7,7 +7,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.coroutines.suspendCancellableCoroutine
 import mu.KotlinLogging
 import org.apache.avro.generic.GenericRecord
-import org.apache.kafka.clients.producer.KafkaProducer
+import org.apache.kafka.clients.producer.Producer
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.apache.kafka.common.header.Headers
 import org.springframework.stereotype.Component
@@ -22,13 +22,15 @@ import kotlin.coroutines.resumeWithException
  * await each send — guaranteeing ordering in the topic.
  *
  * Key design decisions:
- *   - String key = openTime (ensures deterministic partitioning per candle)
- *   - Await each send to guarantee ordering (sequential produce)
+ *   - String key = uppercase symbol (co-partitions with the realtime kline topics;
+ *     all candles of a symbol land on the same partition number)
+ *   - Await each send to guarantee ordering (sequential produce; per-symbol keying
+ *     keeps each symbol on a single partition, preserving chronological order)
  *   - Micrometer counters for sent/failed records
  */
 @Component
 class KlineKafkaProducer(
-    private val kafkaProducer: KafkaProducer<String, GenericRecord>,
+    private val kafkaProducer: Producer<String, GenericRecord>,
     private val klineAvroMapper: KlineAvroMapper,
     meterRegistry: MeterRegistry,
 ) {
@@ -63,11 +65,15 @@ class KlineKafkaProducer(
         val ingestionTime = System.currentTimeMillis()
         val avroRecord = klineAvroMapper.toGenericRecord(kline, symbol, interval, ingestionTime)
 
-        // Use openTime as the key — deterministic partitioning per candle
+        // Key by uppercase symbol — matches the realtime producers, so a symbol's records
+        // stay on one partition number per topic even if partition counts are ever raised.
+        // The downstream IndicatorProcessor keeps state per task; scattering a symbol's
+        // candles across partitions would fragment its indicator state.
+        val key = symbol.uppercase()
         val producerRecord = if (headers != null) {
-            ProducerRecord(topic, null, null, kline.openTime.toString(), avroRecord, headers)
+            ProducerRecord(topic, null, null, key, avroRecord, headers)
         } else {
-            ProducerRecord(topic, kline.openTime.toString(), avroRecord)
+            ProducerRecord(topic, key, avroRecord)
         }
 
         suspendCancellableCoroutine { continuation ->
