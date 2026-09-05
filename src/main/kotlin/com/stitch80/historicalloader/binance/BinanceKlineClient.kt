@@ -58,6 +58,7 @@ class BinanceKlineClient(
         startTime: Long,
         endTime: Long,
         limit: Int? = null,
+        onApiCall: (Long) -> Unit = {},
     ): Flow<KlineData> = flow {
         val effectiveLimit = (limit ?: binanceProperties.maxLimit).coerceAtMost(binanceProperties.maxLimit)
         var cursor = startTime
@@ -71,6 +72,7 @@ class BinanceKlineClient(
         while (cursor < endTime) {
             val batch = fetchBatch(symbol, interval, cursor, endTime, effectiveLimit)
             apiCallCount++
+            onApiCall(apiCallCount)
 
             if (batch.isEmpty()) {
                 logger.info { "Empty batch received at cursor=$cursor — no more data available" }
