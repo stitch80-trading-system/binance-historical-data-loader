@@ -48,6 +48,28 @@ class KlineAvroMapperTest {
         assertEquals("80.500", record.get("takerBuyBaseVolume").toString())
         assertEquals("3380000.25", record.get("takerBuyQuoteVolume").toString())
         assertEquals(ingestionTime, record.get("ingestionTime"))
+        assertEquals("venue", record.get("dataSource").toString())
+    }
+
+    @Test
+    fun `toGenericRecord always sets dataSource to venue`() {
+        val kline = KlineData(
+            openTime = 1704067200000L,
+            open = "1.00",
+            high = "1.00",
+            low = "1.00",
+            close = "1.00",
+            baseVolume = "1.00",
+            closeTime = 1704067499999L,
+            quoteVolume = "1.00",
+            numberOfTrades = 1L,
+            takerBuyBaseVolume = "1.00",
+            takerBuyQuoteVolume = "1.00",
+        )
+
+        val record = mapper.toGenericRecord(kline, "btcusdt", "1h", System.currentTimeMillis())
+
+        assertEquals("venue", record.get("dataSource").toString())
     }
 
     @Test
