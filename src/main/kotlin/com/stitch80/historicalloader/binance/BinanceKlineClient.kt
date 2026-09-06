@@ -18,7 +18,8 @@ import org.springframework.web.reactive.function.client.awaitBody
  *
  * Sequential pagination is chosen over parallel for two reasons:
  *   1. Preserves chronological ordering for Kafka — no need to sort/reorder
- *   2. Respects Binance rate limits (2 weight per call, 6000 weight/minute)
+ *   2. Respects Binance rate limits (USDT-M futures: 5 weight per limit=1000
+ *      call, 2400 weight/minute — see request-delay-ms in application.yml)
  *
  * Returns a Kotlin Flow that emits KlineData records in chronological order.
  */

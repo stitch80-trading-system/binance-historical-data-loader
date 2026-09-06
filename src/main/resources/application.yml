@@ -5,13 +5,38 @@ spring:
   application:
     name: binance-historical-data-loader
 
-# Binance REST API settings
+# Binance REST API settings.
+#
+# USDT-M FUTURES, not spot. The universe is perpetuals: 'fee_bps_roundtrip' and
+# 'funding_apr_pct' in docs/data/universe-2026-09-02.csv are perp-only concepts,
+# and the TRADIFI_PERPETUAL equity/index/commodity contracts (NVDAUSDT, SPYUSDT,
+# XAUUSDT, ...) exist ONLY on futures — 28 of the 70 Binance listings return
+# {"code":-1121,"msg":"Invalid symbol."} against api.binance.com.
+#
+# The remaining 42 DO resolve on spot, which is the dangerous half: they would
+# load silently as spot bars, a different instrument. On one 2026-06-04 daily bar
+# BTCUSDT closed 79700.01 on spot and 79654.60 on the perp.
+#
+# Both endpoints return the identical 12-element kline array, so KlineData.fromBinanceArray
+# is unaffected. Override base-url/klines-path to point at spot if that is ever wanted.
 binance:
-  base-url: https://api.binance.com
-  klines-path: /api/v3/klines
+  base-url: ${BINANCE_BASE_URL:https://fapi.binance.com}
+  klines-path: ${BINANCE_KLINES_PATH:/fapi/v1/klines}
   max-limit: 1000
-  # Delay between paginated API calls (ms) — respect rate limits
-  request-delay-ms: 100
+  # Delay between paginated API calls (ms).
+  #
+  # Futures budget is 2400 weight/min (REQUEST_WEIGHT, from fapi exchangeInfo) —
+  # NOT spot's 6000. A limit=1000 klines call costs 5 weight (verified against the
+  # x-mbx-used-weight-1m response header), so the ceiling is 2400/5 = 480 calls/min,
+  # i.e. 125 ms spacing. The previous 100 ms was sized for spot and runs 25% over
+  # the futures budget.
+  #
+  # 150 ms => 400 calls/min => 2000 weight/min, leaving headroom.
+  #
+  # This paces ONE job. Job submission is unbounded (JobService launches each job
+  # into an un-throttled coroutine scope), so N concurrent jobs multiply the rate
+  # by N. Bulk backfills must submit jobs serially and wait for COMPLETED.
+  request-delay-ms: 150
 
 # Kafka settings — must match existing infrastructure
 kafka:
