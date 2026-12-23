@@ -41,6 +41,14 @@ flowchart LR
   an empty or short page ends the job.
 - **Rate limiting.** A `limit=1000` call costs 5 weight out of 2400 per minute. The delay of
   150 ms between pages is about 2000 weight per minute for one job.
+- **Retry.** A page request that ends in an IO error, a timeout, HTTP 429 or HTTP 5xx is
+  repeated, by default up to 5 attempts in all, with a wait that starts at 1 s, doubles up to
+  30 s, and is never shorter than the request delay or a `Retry-After` header. A `Retry-After`
+  above 5 minutes fails the job instead. Other statuses, including 418 (an IP ban), fail the job
+  at once. The job's error message names the status and the attempts.
+- **Closed candles only.** A candle is published only if it had closed at least 2 s (the
+  safety margin for clock differences) before the job started fetching, so the candle still
+  forming is left out.
 - **Topics.** `hist.binance.klines.<symbol>.<interval>`, for example
   `hist.binance.klines.btcusdt.5m`. Created with 1 partition, replication factor 1 and
   unlimited retention. An existing topic is emptied before the job writes to it.
@@ -77,6 +85,12 @@ curl -X POST http://localhost:8090/api/v1/jobs/klines \
 | `binance.klines-path` | `/fapi/v1/klines` | `BINANCE_KLINES_PATH` |
 | `binance.max-limit` | `1000` | |
 | `binance.request-delay-ms` | `150` | |
+| `binance.retry.max-attempts` | `5` | |
+| `binance.retry.initial-backoff-ms` | `1000` | |
+| `binance.retry.max-backoff-ms` | `30000` | |
+| `binance.retry.request-timeout-ms` | `30000` | |
+| `binance.retry.max-retry-after-ms` | `300000` | |
+| `binance.closed-candle-margin-ms` | `2000` | |
 | `kafka.bootstrap-servers` | `localhost:9092` | `KAFKA_BOOTSTRAP_SERVERS` |
 | `kafka.schema-registry-url` | `http://localhost:8081` | `SCHEMA_REGISTRY_URL` |
 | `kafka.topic-prefix` | `hist.binance.klines` | |
@@ -94,17 +108,14 @@ The [devops repository](https://github.com/stitch80-trading-system/devops) has a
 ./gradlew bootRun   # start on port 8090
 ```
 
-The tests cover topic naming, record keying, Avro mapping and the data classes. They need no
-network or broker.
+The tests cover closed-candle filtering, request retry, job results, topic naming, record
+keying, Avro mapping and the data classes. They need no network or broker.
 
 ## Known limitations
 
 - The delay paces one job only. Jobs are not throttled against each other, so submit bulk
   backfills one at a time.
-- A failed request (including a rate-limit response) fails the job; there is no retry.
 - Job state is held in memory and is lost on restart.
-- If `endTime` reaches the present, the still-open candle is published like a closed one, so the
-  processing core would compute on a partial candle. Found by code reading, not reproduced.
 - Loading the same symbol and interval again deletes the topic's previous records.
 
 ## License

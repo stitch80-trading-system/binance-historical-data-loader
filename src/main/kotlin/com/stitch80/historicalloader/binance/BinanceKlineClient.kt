@@ -8,7 +8,8 @@ import kotlinx.coroutines.flow.flow
 import mu.KotlinLogging
 import org.springframework.stereotype.Component
 import org.springframework.web.reactive.function.client.WebClient
-import org.springframework.web.reactive.function.client.awaitBody
+import org.springframework.web.reactive.function.client.bodyToMono
+import java.time.Clock
 
 /**
  * Binance REST API client for fetching historical kline (candlestick) data.
@@ -21,12 +22,16 @@ import org.springframework.web.reactive.function.client.awaitBody
  *   2. Respects Binance rate limits (USDT-M futures: 5 weight per limit=1000
  *      call, 2400 weight/minute — see request-delay-ms in application.yml)
  *
+ * Only closed candles are emitted. The exchange also returns the candle that is still forming,
+ * which the processing core would treat as final.
+ *
  * Returns a Kotlin Flow that emits KlineData records in chronological order.
  */
 @Component
 class BinanceKlineClient(
     private val webClient: WebClient,
     private val binanceProperties: BinanceProperties,
+    private val clock: Clock = Clock.systemUTC(),
 ) {
 
     companion object {
@@ -44,7 +49,8 @@ class BinanceKlineClient(
      * Fetches historical kline data as a Flow, paginating through the Binance API.
      *
      * Each emission is a single KlineData record in chronological order.
-     * The flow completes when all data for the given time range has been fetched.
+     * The flow completes when all data for the given time range has been fetched. A candle is
+     * emitted only if it closed before the fetch started.
      *
      * @param symbol  Trading pair (e.g. "BTCUSDT")
      * @param interval  Kline interval (e.g. "5m")
@@ -64,6 +70,10 @@ class BinanceKlineClient(
         val effectiveLimit = (limit ?: binanceProperties.maxLimit).coerceAtMost(binanceProperties.maxLimit)
         var cursor = startTime
         var apiCallCount = 0L
+        // Read once, before any request: a candle that closed by now is complete in every later
+        // response, and one cutoff for all pages cannot leave a gap between them. The margin
+        // covers a host clock running ahead of the exchange's.
+        val closedBefore = clock.millis() - binanceProperties.closedCandleMarginMs
 
         logger.info {
             "Starting kline fetch — symbol=$symbol, interval=$interval, " +
@@ -86,6 +96,7 @@ class BinanceKlineClient(
             }
 
             for (kline in batch) {
+                if (kline.closeTime >= closedBefore) continue
                 emit(kline)
             }
 
@@ -106,7 +117,8 @@ class BinanceKlineClient(
     }
 
     /**
-     * Fetches a single batch of klines from the Binance API.
+     * Fetches a single batch of klines from the Binance API, retrying transient failures
+     * (see [withRetry]).
      */
     private suspend fun fetchBatch(
         symbol: String,
@@ -115,19 +127,21 @@ class BinanceKlineClient(
         endTime: Long,
         limit: Int,
     ): List<KlineData> {
-        val response: List<List<Any>> = webClient.get()
-            .uri { uriBuilder ->
-                uriBuilder
-                    .path(binanceProperties.klinesPath)
-                    .queryParam("symbol", symbol.uppercase())
-                    .queryParam("interval", interval)
-                    .queryParam("startTime", startTime)
-                    .queryParam("endTime", endTime)
-                    .queryParam("limit", limit)
-                    .build()
-            }
-            .retrieve()
-            .awaitBody()
+        val response = withRetry(binanceProperties.retry, binanceProperties.requestDelayMs, clock) {
+            webClient.get()
+                .uri { uriBuilder ->
+                    uriBuilder
+                        .path(binanceProperties.klinesPath)
+                        .queryParam("symbol", symbol.uppercase())
+                        .queryParam("interval", interval)
+                        .queryParam("startTime", startTime)
+                        .queryParam("endTime", endTime)
+                        .queryParam("limit", limit)
+                        .build()
+                }
+                .retrieve()
+                .bodyToMono<List<List<Any>>>()
+        }
 
         return response.map { KlineData.fromBinanceArray(it) }
     }
