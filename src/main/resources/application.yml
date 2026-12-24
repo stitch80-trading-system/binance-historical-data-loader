@@ -37,6 +37,19 @@ binance:
   # into an un-throttled coroutine scope), so N concurrent jobs multiply the rate
   # by N. Bulk backfills must submit jobs serially and wait for COMPLETED.
   request-delay-ms: 150
+  # Retry of one request: IO errors, timeouts, HTTP 429 and 5xx. Other statuses, including
+  # 418 (IP ban), fail the job at once. The wait doubles from initial-backoff-ms up to
+  # max-backoff-ms and is never shorter than request-delay-ms or a Retry-After header.
+  retry:
+    max-attempts: 5
+    initial-backoff-ms: 1000
+    max-backoff-ms: 30000
+    request-timeout-ms: 30000
+    # A Retry-After longer than this fails the job rather than stalling it.
+    max-retry-after-ms: 300000
+  # A candle counts as closed only this long after its close time, in case the host clock runs
+  # ahead of the exchange's.
+  closed-candle-margin-ms: 2000
 
 # Kafka settings — must match existing infrastructure
 kafka:
