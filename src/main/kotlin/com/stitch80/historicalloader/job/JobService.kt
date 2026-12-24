@@ -107,9 +107,10 @@ class JobService(
 
         val sample = Timer.start()
 
-        // Declared outside the try so the catch block can report how many calls
-        // were made before the failure.
+        // Declared outside the try so the catch block can report how many calls were
+        // made and how many records were published before the failure.
         var apiCalls = 0L
+        var recordCount = 0L
 
         try {
             val job = jobs[jobId]
@@ -121,7 +122,6 @@ class JobService(
             topicManager.prepareTopicForIngestion(topicName)
 
             // Step 2: Fetch klines from Binance and produce to Kafka
-            var recordCount = 0L
             var firstRecord = true
 
             binanceClient.fetchKlines(
@@ -177,6 +177,7 @@ class JobService(
                     errorMessage = "${e::class.simpleName}: ${e.message}",
                     // Recorded on failure too: how far a job got before dying is the first
                     // thing you want when diagnosing a rate limit or a truncated backfill.
+                    recordsLoaded = recordCount,
                     totalApiCalls = apiCalls,
                     completedAt = Instant.now(),
                 )

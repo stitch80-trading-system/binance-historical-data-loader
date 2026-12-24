@@ -41,8 +41,8 @@ class KlineJobController(
      * {
      *   "symbol": "BTCUSDT",
      *   "interval": "5m",
-     *   "start_time": 1704067200000,
-     *   "end_time": 1704153600000,
+     *   "startTime": 1704067200000,
+     *   "endTime": 1704153600000,
      *   "limit": 1000
      * }
      */
